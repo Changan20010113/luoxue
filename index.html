@@ -165,6 +165,10 @@ let P=null,K={},hour=12,aim=null,goal=null;
 const ease=k=>{for(const n in goal)P[n]=blend(P[n],goal[n],k);for(const n in P)if(n!=='night')K[n]=css(P[n]);K.night=P.night[0];K.bands=[0,.1,.22,.36,.5,.65,.82,1].map(q=>css(blend(P.shade,P.snow,q)))};
 /* 天空从上到下的颜色，u 为 0 是天顶，1 是地平线 */
 const skyAt=(A,u)=>u<.6?blend(A.top,A.mid,ramp(-.12,1.08,u/.6)):blend(A.mid,A.rim,clamp((u-.6)/.4,0,1)**1.15);
+/* 冰自己没有颜色，它映着天空：像一块透镜，把天上下颠倒地收在里面，上沿是地平线的亮色，下沿沉着天顶的深色 */
+const gem=A=>{const n=A.night[0],icy=blend(WHITE,[178,208,240],n),w=ramp(.12,.55,n);
+  const lo=blend(blend(A.top,[26,64,142],.38),icy,w*mix(.6,.46,n));
+  return{hi:blend(A.rim,icy,mix(.62,.56,n)),mid:blend(blend(A.mid,A.rim,.3),icy,mix(.3,.46,w)),lo,shade:blend(lo,[8,22,62],.6),cast:blend(A.top,[8,22,56],.55),bounce:blend(A.snow,A.rim,.25)}};
 /* 云迎着光和背着光的颜色 */
 const cloudAt=A=>{const n=A.night[0];return[blend(blend(A.mid,A.rim,.5),mix(n,1,.2)>.6?[176,196,226]:WHITE,mix(.72,.3,n)),blend(A.mid,A.top,.42)]};
 /* 日期、农历、切换按钮在天空里的高度，排版时写入 */
@@ -329,7 +333,7 @@ function* paintView(){
   k.setTransform(1,0,0,1,0,0);k.globalCompositeOperation='lighter';k.fillStyle=k.createPattern(grain,'repeat');k.fillRect(0,0,k.canvas.width,k.canvas.height);yield;
   /* 近处雪地的表面：柔和的雪垄，靠近月亮的一片更亮 */
   const gh=Math.ceil(deepest*1.3)+4,gw=W+2,im=new ImageData(gw,gh),dir=lx<W/2?1:-1,[e0,e1,e2]=A.edge,[b0,b1,b2]=A.bank;
-  for(let y=0;y<gh;y++){if(y%16===0)yield;const v=y/gh,sc=1/(190+150*v);for(let x=0;x<gw;x++){const X=x*sc+v*.9,Y=v*2.6+x/1300,n=swell(X,Y,3),n2=swell(X+.05*dir,Y+.03,3),pool=Math.exp(-(((x-lx)/(W*.3))**2)),l=clamp(.4+(n-n2)*5.2+n*.24-.42*v+.3*pool+(hash(x*.37+y*17.3)-.5)*.035,0,1),i=(y*gw+x)*4;im.data[i]=mix(b0,e0,l);im.data[i+1]=mix(b1,e1,l);im.data[i+2]=mix(b2,e2,l);im.data[i+3]=255}}
+  for(let y=0;y<gh;y++){if(y%16===0)yield;const v=y/gh,sc=1/(190+150*v);for(let x=0;x<gw;x++){const X=x*sc+v*.9,Y=v*2.6+x/1300,n=swell(X,Y,3),n2=swell(X+.05*dir,Y+.03,3),pool=Math.exp(-(((x-lx)/(W*.3))**2)),l=1/(1+Math.exp(-4.2*((n-n2)*4.4+n*.24-.36*v+.3*pool)+.3))+(hash(x*.37+y*17.3)-.5)*.03,i=(y*gw+x)*4;im.data[i]=mix(b0,e0,l);im.data[i+1]=mix(b1,e1,l);im.data[i+2]=mix(b2,e2,l);im.data[i+3]=255}}
   const q=sheet(gw,gh);q.putImageData(im,0,0);const hh=Math.ceil((deepest*1.16+14)*S),v={im:k.canvas,A,E,W,H,S,dir,hh,g:sheet(cv.width,hh),edge:css(A.edge)};v.pat=v.g.createPattern(q.canvas,'no-repeat');v.pat.setTransform(new DOMMatrix([1,0,0,1,0,H-gh+2]));v.lit=skirt(A.edge);v.side=[ray(WHITE),ray(blend(A.bank,[40,72,128],.42))];yield;
   for(let i=0;i<8;i++){pave(v,W*i/8,W*(i+1)/8);yield}
   return v}
@@ -350,7 +354,10 @@ const soften=k=>k*k*(3-2*k);
 const refresh=now=>{
   const key=[st.place,st.tone,st.usz,W,H,S,new Date().getDate()].join();if(!now&&key===view.key&&Math.abs(hour-view.hour)<.12)return;
   view.slow=key===view.key;view.key=key;view.hour=hour;drift+=.03;view.job=paintView();if(now)finish()};
-const finish=()=>{if(!view.job)return;let r;do r=view.job.next();while(!r.done);view.job=null;drop(view.now);drop(view.next);view.now=r.value;view.next=null;view.k=1;mount(view.now,1);wear(goal=view.now.A)};
+const finish=()=>{
+  /* 新的一张正在淡入时被暂停：直接显示完，不停在半透明的样子 */
+  if(!view.job){const v=view.next;if(v){drop(view.now);view.now=v;view.next=null;view.k=1;v.im.style.opacity=1;wear(goal=v.A)}return}
+  let r;do r=view.job.next();while(!r.done);view.job=null;drop(view.now);drop(view.next);view.now=r.value;view.next=null;view.k=1;mount(view.now,1);wear(goal=view.now.A)};
 const work=(ms,dt)=>{
   const v=view.next;if(v){const k=view.k+=dt/(view.slow?9:view.now?2.2:1.1);if(k>.36&&!v.worn){v.worn=1;wear(v.A)}
     if(k>=1){drop(view.now);view.now=v;view.next=null;view.k=1;v.im.style.opacity=1}else v.im.style.opacity=soften(k);return}
@@ -424,12 +431,24 @@ const carve=(ch,gx,gy,w,v)=>{
   const edge=(x,y)=>{y=Math.round(y);if(A(x,y-5)>127)return'wall';for(let j=-2;j<=5;j++)if(A(x,y+j)>127)return'slope';return'drop'};
   for(const s of done)if(s.ys.length>=Math.max(5,fs*.03)){
     const l=edge(s.x-1,s.ys[0]),r=edge(s.x+s.ys.length,s.ys.at(-1));
-    const q=ledge(s.x,s.ys,fs*.088,l,r,s.gaps);if(ch===':')dome(q);q.x+=gx-pad;for(let i=0;i<q.n;i++)q.y[i]+=gy-up;g.segs.push(q)}
+    const q=ledge(s.x,s.ys,fs*.088,l,r,s.gaps);if(ch===':')dome(q);q.under=s.gaps.filter(v=>v<999).length*2>s.gaps.length;q.x+=gx-pad;for(let i=0;i<q.n;i++)q.y[i]+=gy-up;g.segs.push(q)}
+  const m=new Uint8Array(cw*chh);for(let i=0;i<m.length;i++)m[i]=d[i*4+3]>127?1:0;g.mask={x:gx-pad,y:gy-up,w:cw,h:chh,m};
   g.ice=hang(low,gx-pad,gy-up,(x,y)=>A(x,y)>127,w);g.map=relief(ch,w,v);
   return g};
 
-const dust=(s,f)=>{const q=s.ground?.006:.045,o=s.ground?.25:s.dome?0:.9;for(let i=0;i<s.n;i++)s.h[i]=s.cap[i]*clamp(f*(1-o/2+o*noise((s.x+i)*q+9)),0,1)};
+const dust=(s,f)=>{const q=.045,o=s.dome?0:.9;for(let i=0;i<s.n;i++)s.h[i]=s.cap[i]*clamp(f*(1-o/2+o*noise((s.x+i)*q+9)),0,1)};
+/* 数字是实心的：wall 记下哪些像素是冰，雪花靠它知道碰到了没有。
+   near 是同一张图揉开以后的样子，离冰面越近数值越大，用来让雪花贴着冰面绕过去 */
+let wall=null;
+const rampart=()=>{
+  const l=glyphs.map(g=>g.mask),Q=4,pad=Math.ceil(fs*.14/Q)*Q,x=Math.min(...l.map(m=>m.x))-pad,y=Math.min(...l.map(m=>m.y))-pad;
+  const w=Math.max(...l.map(m=>m.x+m.w))+pad-x,h=Math.max(...l.map(m=>m.y+m.h))+pad-y,qw=Math.ceil(w/Q),qh=Math.ceil(h/Q),m=new Uint8Array(w*h),near=new Float32Array(qw*qh);
+  for(const a of l)for(let j=0;j<a.h;j++)for(let i=0,o=(a.y+j-y)*w+a.x-x,p=((a.y+j-y)/Q|0)*qw;i<a.w;i++)if(a.m[j*a.w+i]){m[o+i]=1;near[p+((a.x-x+i)/Q|0)]+=1/(Q*Q)}
+  const r=Math.max(1,Math.round(fs*.04/Q));smooth(near,qw,qh,r);smooth(near,qw,qh,r);wall={x,y,w,h,m,near,qw,qh,Q}};
+const solid=(x,y)=>{x=x-wall.x|0;y=y-wall.y|0;return x>=0&&y>=0&&x<wall.w&&y<wall.h&&wall.m[y*wall.w+x]===1};
+const beside=(x,y)=>{const i=(x-wall.x)/wall.Q|0,j=(y-wall.y)/wall.Q|0;return i<1||j<1||i>=wall.qw-1||j>=wall.qh-1?-1:j*wall.qw+i};
 const index=()=>{
+  rampart();
   cols=Array.from({length:W+1},()=>[]);
   for(const s of [...glyphs.flatMap(g=>g.segs),ground])for(let i=0;i<s.n;i++)cols[s.x+i]?.push([s,i]);
 };
@@ -457,10 +476,12 @@ const layout=()=>{
   ceil=slots[0][1]-fs*.8;
   const info=$('info'),below=slots[4][1]+clamp(fs*.125,18,46);info.style.top=below+'px';info.classList.toggle('flat',flat);const big=clamp(W*.0155+6,21,31);info.style.setProperty('--big',big+'px');
   low=clamp(H*(tall?.142:.15),54,180);yh=H-low;lines=(flat?[13,13,56]:[big*.68,big*1.35+20,big*1.35+72]).map(d=>(below+d)/yh);rise=tall?clamp(yh-below-146,36,120):clamp(H*.145,44,190);terrain=null;view.key='';
-  maps.clear();maps.era=(maps.era||0)+1;deepest=clamp(H*.105,36,112);
+  maps.clear();maps.era=(maps.era||0)+1;tall1=clamp(H*.08,30,68);deepest=tall1*2.1;
   ground={x:0,n:W+1,y:new Float32Array(W+1).fill(H),h:new Float32Array(W+1),cap:new Float32Array(W+1),rep:new Float32Array(W+1).fill(.34),ground:1};
-  for(let i=0;i<=W;i++){const u=i/W;ground.cap[i]=deepest*(.5+.36*noise(i/420+3)+.24*Math.pow(Math.abs(u-.5)*2,2.2))}
-  dust(ground,.34);if(same&&keep)ground.h.set(keep.h);
+  /* 地上的雪没有上限，一直往上积；shape 是雪堆的起伏，哪里该高一点、哪里该低一点。积得太深时，火车会来铲雪 */
+  {const l=Array.from(ground.h,(_,i)=>.5+.36*noise(i/420+3)+.24*Math.pow(Math.abs(i/W-.5)*2,2.2)),m=l.reduce((a,b)=>a+b)/l.length;ground.shape=Float32Array.from(l,v=>1+(v/m-1)*.6);ground.cap.fill(deepest*1.15);ground.rate=keep?.rate??1.45;ground.mean=tall1*.76}
+  for(let i=0;i<=W;i++)ground.h[i]=same&&keep?keep.h[i]:keep&&train.on?tall1*.42*ground.shape[i]:keep?keep.h[Math.min(keep.n-1,Math.round(i/W*(keep.n-1)))]*tall1/keep.tall:ground.mean*ground.shape[i]*(.94+.12*noise(i*.006+9));
+  ground.tall=tall1;if(!same){if(keep)for(let i=0;i<90;i++)settle(ground,1);train.on=false;train.set=train.job=train.past=null;train.steam.length=train.spray.length=0}
   if(keep){const n=wants();[far,mid,near].forEach((l,z)=>{while(l.length<n[z])l.push(make(z,rnd(-20,H)))})}
   shown='';bird.mode='away';veil=null;tell(true)};
 /* 日期用汉字书写：十二月二十四日 */
@@ -530,21 +551,38 @@ const crystals=Array.from({length:12},(_,id)=>{
   return k.canvas});
 const make=(z,y)=>{const u=Math.random();
   return z===0?{z,x:rnd(-40,W+40),y,r:mix(.5,1.05,u),v:mix(15,30,u),p:rnd(6.28),f:rnd(.3,.8),a:mix(3,9,Math.random()),k:.45,ox:0,oy:0}
-  :z===1?{z,x:rnd(-40,W+40),y,r:mix(1.05,2.5,u*u),v:mix(36,66,u),p:rnd(6.28),f:rnd(.4,1.1),a:mix(5,16,Math.random()),k:1,ox:0,oy:0,pass:Math.random()<.42,gold:Math.random()<.05}
-  :Math.random()<.45?{z,x:rnd(-60,W+60),y,r:rnd(7,14),v:rnd(48,74),p:rnd(6.28),f:rnd(.3,.6),a:rnd(10,24),k:1.3,ox:0,oy:0,cr:crystals[Math.random()*crystals.length|0],spin:rnd(-.7,.7)}
+  :z===1?{z,x:rnd(-40,W+40),y,r:mix(1.05,2.5,u*u),v:mix(36,66,u),p:rnd(6.28),f:rnd(.4,1.1),a:mix(5,16,Math.random()),k:1,ox:0,oy:0,hold:0,...(gold=>({gold,pass:!gold&&Math.random()<.5}))(Math.random()<.05)}
+  :Math.random()<.45?{z,x:rnd(-60,W+60),y,r:rnd(7,14),v:rnd(48,74),p:rnd(6.28),f:rnd(.3,.6),a:rnd(10,24),k:1.3,ox:0,oy:0,hold:0,cr:crystals[Math.random()*crystals.length|0],spin:rnd(-.7,.7)}
   :{z,x:rnd(-60,W+60),y,r:mix(6,13,u*u),v:mix(95,150,u),p:rnd(6.28),f:rnd(.3,.7),a:mix(8,22,Math.random()),k:1.9,ox:0,oy:0,cr:null}};
 const wants=()=>{const s=st.amount/100,m=clamp(W*H/1e6,.35,2.4);return s?[(60+2300*s**1.7)*m,(44+2100*s**1.7)*m,(2+34*s**2)*m]:[0,0,0]};
 const fill=()=>{const n=wants();[far,mid,near].forEach((l,z)=>{l.length=0;for(let i=0;i<n[z];i++)l.push(make(z,rnd(-20,H)))})};
 
 const land=(s,i,area)=>{
-  const f=s.cap[i]>0?clamp(1.3-s.h[i]/s.cap[i],0,1):0;if(!f)return;
-  const b=Math.max(2,Math.sqrt(area)*(s.ground?2.6:1.35)),e=Math.ceil(b);
+  const f=s.ground?s.rate*clamp(1+(s.mean*s.shape[i]-s.h[i])*.07,.15,1.9)*(s.h[i]<s.cap[i]?1:0):s.cap[i]>0?clamp(1.3-s.h[i]/s.cap[i],0,1):0;if(!f)return;
+  const b=Math.max(2,Math.sqrt(area)*(s.ground?5:1.35)),e=Math.ceil(b);
   for(let j=-e;j<=e;j++){const k=i+j;if(k<0||k>=s.n)continue;const q=Math.abs(j)/b;if(q<1)s.h[k]+=area*f/b*(.5+.5*Math.cos(Math.PI*q))}};
-/* 从 y0 落到 y1 的途中，有没有碰到雪面 */
+/* 从 y0 落到 y1 的途中，有没有碰到雪面。从数字背后落下的雪（pass）只会落在字里有遮挡的台面和地上 */
 const touch=(x,y0,y1,skip,pass)=>{
   const l=cols[Math.round(x)];if(!l)return null;let hit=null,at=1e9;
-  for(const e of l){const [s,i]=e;if(s===skip||s.cap[i]<.4||(pass&&!s.ground))continue;const t=s.y[i]-s.h[i];if(t>=y0-3&&t<=y1&&t<at){hit=e;at=t}}
+  for(const e of l){const [s,i]=e;if(s===skip||s.cap[i]<.4||(pass&&!s.ground&&!s.under))continue;const t=s.y[i]-s.h[i];if(t>=y0-3&&t<=y1&&t<at){hit=e;at=t}}
   return hit};
+/* 冰面把风挡住：越靠近，横着飘的速度越慢，雪就顺着冰面往下滑 */
+const skim=f=>{const o=beside(f.x,f.y);if(o<0)return;const n=wall.near,v=n[o];if(v<.015)return;const g=n[o+1]-n[o-1];if(g*f.vx>0)f.vx*=1-Math.min(.82,v*2.1);if(f.cr)f.vx-=Math.sign(g)*Math.min(1,v*2.4)*46};
+/* 和数字同一个平面的雪：落在顶上就积起来；从侧面碰到冰，有的弹开，有的贴住，慢慢化掉 */
+const meet=(f,x0,y0)=>{
+  const area=Math.PI*f.r*f.r;
+  if(f.vy>0){const q=touch(f.x,y0,f.y,null,f.pass);if(q){land(q[0],q[1],area*(q[0].ground?1.5:3.4));return true}}
+  if(f.pass||!solid(f.x,f.y))return false;
+  if(solid(x0,y0)){f.pass=true;return false}/* 新数字正好在它身上凝出来：让它落到数字背后去 */
+  const q=cols[Math.round(f.x)]?.find(([s,i])=>!s.ground&&s.cap[i]>=.4&&Math.abs(s.y[i]-f.y)<s.h[i]+fs*.02);if(q){land(q[0],q[1],area*3.4);return true}
+  f.x=x0;if(solid(x0,f.y))f.y=y0;if(Math.random()<.4)f.hold=rnd(.7,1.6);else f.ox=-Math.sign(f.vx||1)*rnd(26,72);return false};
+/* 大片的雪花停在雪上，待一会儿再化进去 */
+const lodge=(f,x0,y0)=>{
+  const d=f.r*.5,q=f.vy>0&&touch(f.x,y0+d,f.y+d,null,false);if(q){f.hold=rnd(2.6,4.6);f.seat=q;f.p+=t*f.spin;f.spin=0;return false}
+  if(solid(f.x,f.y)){f.hold=.5;f.seat=null;return false}
+  if(solid(f.x+d,f.y)||solid(f.x-d,f.y)){f.x=x0;f.ox=(solid(x0+d,f.y)?-1:1)*rnd(30,60)}return false};
+const linger=(f,dt)=>{f.hold-=dt;if(f.z===1){f.r*=1-dt*.9;if(!solid(f.x,f.y+dt*7))f.y+=dt*7;return f.hold<=0}
+  if(f.seat){const [s,i]=f.seat;if(!cols[s.x+i]?.some(e=>e[0]===s))return true;f.y=s.y[i]-s.h[i]-f.r*.4}return f.hold<=0};
 /* 被扬起的雪雾：很淡的白气，一边飘一边散开 */
 const haze=[];const puff=(x,y,vx,vy)=>{if(haze.length<26)haze.push({x,y,vx:vx*rnd(.4,.8)+rnd(-14,14),vy:vy*.5+rnd(-16,8),r:fs*rnd(.04,.08)+4,t:0,n:rnd(.8,1.6)})};
 /* 把一段积雪变回松散的雪 */
@@ -666,6 +704,169 @@ const paintBird=()=>{
   const g=k.createLinearGradient(w/2+lx*w*.2,h*.2,w/2-lx*w*.12,h*.75);g.addColorStop(0,tone('glow',.42));g.addColorStop(.45,tone('glow',0));g.addColorStop(1,'rgba(8,14,30,.26)');k.fillStyle=g;k.fillRect(0,0,w,h);
   c.drawImage(k.canvas,b.x-w/2/S,b.y-h*.62/S,w/S,h/S)};
 
+/* ---------- 雪里开来的火车 ----------
+   底部的雪一直往上积，积到快没过车顶时，一列蒸汽火车推着雪犁从雪里开过去，把雪铲低，雪又可以重新积起来。
+   北京是红轮子的蒸汽机车和绿皮车厢，美国是酒红色的车厢。车身先画好存成图，每一帧只是把它们摆上去。长度都以车高为 1。 */
+const LIVERY={cn:{body:['#3a7559','#255741','#173d2d'],line:'#e6bd55',roof:['#868f95','#4c555c'],wheel:'#b23a30',rim:'#eadfd2',trim:'#a9352c',iron:['#5d6873','#23282f','#101317']},
+  us:{body:['#9a3a40','#702229','#4a141b'],line:'#dfb868',roof:['#666d76','#33393f'],wheel:'#343a42',rim:'#a7b0b8',trim:'#7e2229',iron:['#66707a','#282d33','#121519']}};
+const COACH=4.9,LOCO=6.45,DRIVE=[3.35,3.73,4.11,4.49,4.87],WHEEL=.17,CRANK=.086;
+const train={on:false,x:0,dir:1,v:0,runs:0,set:null,job:null,turn:0,chuff:0,steam:[],spray:[],owe:0,bed:null};
+const railAt=()=>H-tall1*.42;
+let tall1=60;/* 车高，排版时定 */
+/* 云团：由几个圆鼓鼓的小团挤在一起，朝上的一面亮、朝下的一面暗，边缘化进空气里。蒸汽和扬起的雪都用它 */
+const CLOUDS=[],cloud=v=>{const n=96,im=new ImageData(n,n),r=dice(v*517+61),l=[[0,0,.46]];for(let i=0;i<9;i++){const a=i*.7+r()*.6,d=mix(.18,.5,r());l.push([Math.cos(a)*d,Math.sin(a)*d*.85,mix(.17,.32,r())])}
+  const D=(x,y)=>{let m=0;for(const [a,b,q] of l){const u=1-((x-a)**2+(y-b)**2)/(q*q*1.9);if(u>0)m=m+u*u*(1-m*.45)}return m+.22*swell(x*1.7+v*9.3,y*1.7+v*4.1,3)};
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const x=i/n*2-1,y=j/n*2-1,m=D(x,y),o=(j*n+i)*4;if(m<=0)continue;im.data[o]=im.data[o+1]=im.data[o+2]=255*clamp(.6-y*.34+(m-D(x-.05,y-.12))*.62,0,1);im.data[o+3]=255*ramp(.02,1.05,m)*ramp(1,.7,Math.hypot(x,y))}
+  return im};
+const billow=(lit,dark)=>CLOUDS.map(im=>{const k=sheet(96,96),q=new ImageData(96,96);for(let i=0;i<im.data.length;i+=4){const l=im.data[i]/255;for(let c=0;c<3;c++)q.data[i+c]=mix(dark[c],lit[c],l);q.data[i+3]=im.data[i+3]}k.putImageData(q,0,0);return k.canvas});
+
+/* 一张画布，原点在铁轨面上，1 就是车高；画完车身后先罩上天色，再画雪和灯光 */
+const board1=(w,pad=.3)=>{const k=sheet(Math.ceil((w+pad*2)*tall1*S),Math.ceil(1.45*tall1*S)),z=tall1*S;k.setTransform(z,0,0,z,pad*z,1.38*z);k.pad=pad;k.w=w;return k};
+const up=(k,y0,y1,l)=>{const g=k.createLinearGradient(0,-y0,0,-y1);l.forEach((v,i)=>Array.isArray(v)?g.addColorStop(...v):g.addColorStop(i/(l.length-1),v));return g};
+const bar=(k,x,y,w,h,fill,r=0)=>{k.fillStyle=fill;k.beginPath();r?k.roundRect(x,-y-h,w,h,r):k.rect(x,-y-h,w,h);k.fill()};
+const ambient=k=>{const N=K.night,q=sheet(k.canvas.width,k.canvas.height);q.drawImage(k.canvas,0,0);k.save();k.setTransform(1,0,0,1,0,0);k.globalCompositeOperation='multiply';k.fillStyle=css(blend(blend(WHITE,P.rim,.3),[66,86,132],clamp(N*.95,0,.76)));k.fillRect(0,0,q.canvas.width,q.canvas.height);k.globalCompositeOperation='destination-in';k.drawImage(q.canvas,0,0);
+  /* 离得远，空气里蒙着一层淡淡的天色 */
+  k.globalCompositeOperation='source-atop';k.fillStyle=css(P.air,.1);k.fillRect(0,0,q.canvas.width,q.canvas.height);k.restore()};
+/* 顶上积的雪：一层松软的厚边，下沿有一道影子 */
+const crust=(k,x0,x1,top,th,seed)=>{const n=Math.ceil((x1-x0)/.06),f=i=>{const u=i/n,e=Math.min(1,Math.min(u,1-u)*n/3.2);return Math.sqrt(e)*th*(.55+.75*noise(i*.31+seed))};
+  const path=(lift)=>{k.beginPath();k.moveTo(x0,-top(0)+th*.3);for(let i=0;i<=n;i++)k.lineTo(mix(x0,x1,i/n),-top(i/n)-f(i)+lift);for(let i=n;i>=0;i--)k.lineTo(mix(x0,x1,i/n),-top(i/n)+th*(.12+.4*noise(i*.55+seed+7)));k.closePath()};
+  k.fillStyle=css(P.shade);path(0);k.fill();k.save();k.clip();k.fillStyle=css(P.snow);path(-th*.3);k.fill();k.restore()};
+const rimed=(k,x,y,w,h,al)=>{const g=up(k,y,y+h,[css(P.snow,al),css(P.snow,al*.35),css(P.snow,0)]);bar(k,x,y,w,h,g)};
+const pane=(k,x,y,w,h,r,lamp)=>{const N=clamp(K.night*1.35+.12+.3*clamp((P.rim[0]-P.rim[2])/80,0,1),0,1),day=blend(blend(P.mid,[26,38,50],.62),P.rim,.12),warm=[255,206,132],hot=[255,232,184],a=lamp*N;
+  k.save();if(a>.3){k.shadowColor=`rgba(255,176,84,${.75*a})`;k.shadowBlur=tall1*S*.11}bar(k,x,y,w,h,up(k,y,y+h,[css(blend(day,warm,a)),css(blend(blend(day,WHITE,.12),hot,a))]),r);k.restore()};
+const wheels=(k,l,r,col)=>{for(const x of l){k.fillStyle='#14171b';k.beginPath();k.arc(x,-r,r,0,7);k.fill();k.strokeStyle=col;k.lineWidth=.016;k.beginPath();k.arc(x,-r,r*.82,0,7);k.stroke();k.fillStyle='#3a4149';k.beginPath();k.arc(x,-r,r*.34,0,7);k.fill()}};
+const bogie=(k,x)=>{wheels(k,[x-.21,x+.21],.1,'#6b747d');bar(k,x-.36,.12,.72,.055,'#1b1f24',.02);for(const d of[-.21,.21])bar(k,x+d-.05,.08,.1,.07,'#2a3037',.02);bar(k,x-.09,.09,.18,.08,'#262b31',.02)};
+
+const paintCoach=(C,v,last)=>{
+  const k=board1(COACH),L=COACH,r=dice(v*331+17),N=K.night;
+  bogie(k,.72);bogie(k,L-.72);bar(k,.05,.2,L-.1,.06,'#1a1e23');for(const [x,w,h] of[[1.42,.42,.12],[1.95,.62,.09],[2.7,.34,.13],[3.12,.36,.09]])bar(k,x,.2-h,w,h,up(k,.2-h,.2,['#15181c','#2b3138']),.015);
+  /* 车厢之间的风挡 */
+  bar(k,-.075,.24,.09,.56,'#121519');bar(k,L-.015,.24,.09,.56,'#121519');
+  const side=up(k,.22,.88,[[0,C.body[2]],[.12,C.body[1]],[.62,C.body[1]],[.9,C.body[0]],[1,C.body[1]]]);bar(k,0,.22,L,.66,side,.03);
+  const g=up(k,.84,1,[C.roof[1],C.roof[0],C.roof[0]]);k.fillStyle=g;k.beginPath();k.moveTo(-.02,-.85);k.bezierCurveTo(0,-.95,.06,-.99,.2,-1);k.lineTo(L-.2,-1);k.bezierCurveTo(L-.06,-.99,L,-.95,L+.02,-.85);k.closePath();k.fill();
+  bar(k,-.02,.835,L+.04,.018,'rgba(0,0,0,.4)');
+  /* 拼缝、腰线 */
+  k.fillStyle='rgba(0,0,0,.13)';for(let x=.52;x<L-.4;x+=.39)k.fillRect(x,-.83,.008,.58);
+  bar(k,0,.425,L,.024,C.line);bar(k,0,.392,L,.011,C.line);bar(k,0,.765,L,.013,C.line);
+  /* 两头的车门 */
+  for(const x of[.15,L-.4]){bar(k,x,.25,.25,.55,'rgba(0,0,0,.2)',.02);bar(k,x+.014,.26,.222,.53,side,.015);bar(k,x+.02,.3,.012,.36,C.line)}
+  ambient(k);
+  const n=10,x0=.58,st1=(L-x0*2)/n;
+  for(let i=0;i<n;i++){const x=x0+st1*i+(st1-.255)/2,on=r()<.86?mix(.78,1,r()):.12;bar(k,x-.016,.49,.287,.246,css(blend(P.shade,[150,158,164],.5),.75),.03);pane(k,x,.505,.255,.216,.022,on);
+    /* 窗帘和靠窗坐着的人 */
+    const ink1=`rgba(74,34,18,${mix(.16,.42,N)})`;k.fillStyle=`rgba(255,246,226,${mix(.1,.34,N)*on})`;k.fillRect(x+.008,-.715,.034,.2);k.fillRect(x+.213,-.715,.034,.2);k.fillStyle=ink1;k.fillRect(x,-.628,.255,.008);
+    if(on>.5&&r()<.5){const p=x+mix(.08,.175,r());k.beginPath();k.arc(p,-.587,.026,0,7);k.fill();k.beginPath();k.ellipse(p,-.508,.05,.052,0,Math.PI,0);k.fill()}}
+  for(const x of[.225,L-.325])pane(k,x,.53,.1,.2,.02,.7);
+  crust(k,.02,L-.02,u=>1-.07*Math.max(0,1-Math.min(u,1-u)*L/.22)**2,.066,v*13+3);rimed(k,.02,.21,L-.04,.15,.62);rimed(k,.36,.1,.72,.09,.5);rimed(k,L-1.08,.1,.72,.09,.5);
+  if(last){for(const y of[.34,.62]){k.save();k.shadowColor='rgba(255,60,40,.9)';k.shadowBlur=tall1*S*.14;k.fillStyle=css(blend([170,40,34],[255,92,66],N));k.beginPath();k.arc(.02,-y,.024,0,7);k.fill();k.restore()}}
+  return k};
+
+const paintLoco=(C,us)=>{
+  const k=board1(LOCO),[hi,md,lo]=C.iron,N=K.night,roll=(a,b)=>up(k,a,b,[[0,'#2f363e'],[.1,lo],[.42,md],[.74,hi],[.84,'#8d99a5'],[.92,md],[1,lo]]);
+  /* 煤水车 */
+  bogie(k,.55);bogie(k,1.88);bar(k,.04,.2,2.36,.07,'#15181c');bar(k,.04,.26,2.36,.48,up(k,.26,.74,[lo,md,md,hi,md]),.03);
+  k.fillStyle='#0f1114';k.beginPath();k.moveTo(.5,-.73);for(let i=0;i<=22;i++)k.lineTo(.5+i*.082,-.77-.12*Math.sin(Math.PI*(i+3)/27)-.045*noise(i*.8+3));k.lineTo(2.34,-.73);k.closePath();k.fill();
+  bar(k,2.2,.7,.2,.2,md,.02);bar(k,.04,.315,2.36,.014,C.line);bar(k,.04,.67,2.36,.01,C.line);bar(k,-.07,.26,.12,.4,'#0e1114');
+  /* 车架、火箱、锅炉 */
+  bar(k,2.4,.22,3.24,.075,'#0e1013');bar(k,3.12,.2,2.2,.3,'#0b0d10');bar(k,3.2,.42,.72,.5,roll(.42,.93),.04);bar(k,3.86,.47,1.5,.43,roll(.47,.9));
+  bar(k,4.92,.455,.52,.46,roll(.455,.915),.03);bar(k,5.42,.49,.06,.39,up(k,.49,.88,[lo,md,hi,md]),.03);
+  k.fillStyle='rgba(196,208,220,.2)';for(const x of[3.9,4.24,4.58,4.92])k.fillRect(x,-.9,.014,.43);
+  /* 汽包、砂箱、安全阀、烟囱 */
+  const dome1=(x,w,h)=>{k.fillStyle=roll(.86,.88+h);k.beginPath();k.moveTo(x-w/2,-.88);k.bezierCurveTo(x-w/2,-.88-h*1.25,x+w/2,-.88-h*1.25,x+w/2,-.88);k.closePath();k.fill()};
+  dome1(4.05,.32,.14);dome1(4.5,.26,.17);bar(k,3.5,.92,.035,.07,'#a98a4a',.01);bar(k,3.57,.92,.035,.06,'#a98a4a',.01);
+  k.fillStyle=roll(.88,1.12);k.beginPath();k.moveTo(5.08,-.9);k.lineTo(5.095,-1.09);k.lineTo(5.07,-1.12);k.lineTo(5.29,-1.12);k.lineTo(5.265,-1.09);k.lineTo(5.28,-.9);k.closePath();k.fill();
+  if(us){bar(k,4.78,.93,.012,.12,'#b99a56');k.fillStyle='#d9b768';k.beginPath();k.moveTo(4.73,-.96);k.quadraticCurveTo(4.745,-1.05,4.786,-1.055);k.quadraticCurveTo(4.827,-1.05,4.842,-.96);k.closePath();k.fill()}
+  bar(k,2.36,.24,.24,.6,'#0e1114');
+  /* 走台、扶手、汽缸 */
+  bar(k,3.2,.435,2.44,.03,'#1b1f24');bar(k,3.2,.428,2.44,.011,us?C.line:'#e8e2d6');bar(k,3.2,.418,2.44,.011,C.trim);
+  k.strokeStyle='rgba(206,216,226,.55)';k.lineWidth=.011;k.beginPath();k.moveTo(3.3,-.735);k.lineTo(5.4,-.735);k.stroke();for(const x of[3.6,4.1,4.6,5.1])bar(k,x,.725,.012,.03,'#aab4be');
+  bar(k,4.99,.16,.46,.2,up(k,.16,.36,[lo,md,hi,md]),.04);bar(k,5.02,.36,.4,.06,md,.02);
+  /* 挡烟板 */
+  if(!us){bar(k,4.98,.47,.62,.5,up(k,.47,.97,['#1d2228','#323a43','#4c5762']),.02);k.strokeStyle='rgba(200,210,220,.4)';k.lineWidth=.009;k.strokeRect(4.995,-.955,.59,.47)}
+  /* 司机室 */
+  bar(k,2.58,.24,.7,.76,up(k,.24,1,[lo,md,md,hi]),.02);bar(k,2.6,.33,.66,.013,C.line);k.fillStyle=up(k,.98,1.08,['#1a1e23','#59636d']);k.beginPath();k.moveTo(2.48,-.985);k.quadraticCurveTo(2.9,-1.1,3.36,-.985);k.closePath();k.fill();wheels(k,[2.93],.125,C.rim);bar(k,2.74,.1,.38,.05,'#1b1f24',.02);wheels(k,[5.3],.115,C.rim);
+  /* 雪犁：一面往前翻卷的铲刀 */
+  bar(k,5.56,.2,.12,.2,C.trim,.01);k.fillStyle=up(k,.02,.56,[C.trim,'#c9574b','#7a231f']);if(us)k.fillStyle=up(k,.02,.56,['#30363d','#75808b','#262b31']);
+  k.beginPath();k.moveTo(5.64,-.02);k.lineTo(5.64,-.5);k.quadraticCurveTo(5.76,-.58,5.98,-.56);k.quadraticCurveTo(5.86,-.24,6.36,-.02);k.closePath();k.fill();k.strokeStyle='rgba(255,240,226,.4)';k.lineWidth=.014;k.beginPath();k.moveTo(5.98,-.56);k.quadraticCurveTo(5.86,-.24,6.36,-.02);k.stroke();
+  /* 头灯 */
+  bar(k,5.4,.9,.14,.13,'#22272d',.02);
+  ambient(k);
+  pane(k,2.68,.66,.2,.22,.02,1);pane(k,2.96,.66,.2,.22,.02,1);k.fillStyle='rgba(50,24,14,.55)';k.beginPath();k.arc(3.02,-.735,.034,0,7);k.fill();k.beginPath();k.ellipse(3.02,-.655,.062,.055,0,Math.PI,0);k.fill();
+  k.fillStyle=css(blend([255,244,214],[255,240,200],N));k.beginPath();k.ellipse(5.545,-.965,.018,.05,0,0,7);k.fill();
+  /* 锅炉和煤水车顶上，天光勾出的一道亮边 */
+  for(const [x,y,w] of[[3.86,.889,.98],[5.3,.903,.12],[.06,.729,2.1]])bar(k,x,y,w,.012,css(P.glow,.55));
+  crust(k,2.5,3.34,u=>.985+.055*Math.sin(Math.PI*u),.055,4);crust(k,.06,2.2,u=>.75+.12*Math.sin(Math.PI*clamp(u*.9+.1,0,1)),.05,21);crust(k,3.24,3.86,()=>.925,.03,31);crust(k,4.68,5.02,()=>.895,.028,41);crust(k,5.64,5.97,u=>.51+.05*u,.04,51);
+  rimed(k,.06,.24,2.32,.16,.6);rimed(k,2.6,.24,.66,.16,.55);rimed(k,3.2,.45,1.75,.07,.4);rimed(k,.2,.1,.72,.09,.5);rimed(k,1.52,.1,.72,.09,.5);
+  return k};
+/* 动轮单独画，跑起来会转 */
+const paintWheel=C=>{const z=tall1*S,n=Math.ceil(WHEEL*2*z)+4,k=sheet(n,n);k.setTransform(z,0,0,z,n/2,n/2);k.fillStyle='#15181c';k.beginPath();k.arc(0,0,WHEEL,0,7);k.fill();k.strokeStyle=C.rim;k.lineWidth=.016;k.beginPath();k.arc(0,0,WHEEL*.93,0,7);k.stroke();k.strokeStyle=C.wheel;k.lineWidth=.034;k.beginPath();k.arc(0,0,WHEEL*.78,0,7);k.stroke();k.lineWidth=.016;for(let i=0;i<12;i++){k.beginPath();k.moveTo(0,0);k.lineTo(Math.cos(i*Math.PI/6)*WHEEL*.8,Math.sin(i*Math.PI/6)*WHEEL*.8);k.stroke()}
+  k.fillStyle=C.wheel;k.beginPath();k.arc(0,0,WHEEL*.3,0,7);k.fill();k.beginPath();k.arc(0,0,WHEEL*.82,Math.PI*.72,Math.PI*1.28);k.closePath();k.fill();ambient(k);return k};
+/* 车窗的光落在雪地上，一格一格的 */
+const paintPools=()=>{const k=sheet(Math.ceil((COACH+.6)*tall1*S),Math.ceil(.7*tall1*S)),z=tall1*S;k.setTransform(z,0,0,z,.3*z,0);const n=10,st1=(COACH-1.16)/n;for(let i=0;i<n;i++){const x=.58+st1*(i+.5);k.save();k.translate(x+.02,.14);k.scale(.33,.52);const g=k.createRadialGradient(0,0,0,0,0,1);for(let j=0;j<=8;j++)g.addColorStop(j/8,`rgba(255,180,96,${.34*(1-j/8)**1.7})`);k.fillStyle=g;k.fillRect(-1,-.3,2,1.3);k.restore()}return k};
+function* assemble(){const us=st.place==='us',C=LIVERY[us?'us':'cn'],N=K.night,set={C,us,night:N,cars:[],pools:N>.12?paintPools():null};yield;
+  /* 第一次才需要画云团，一帧画一个，不耽误开场 */
+  for(let v=0;v<6;v++)if(!CLOUDS[v]){CLOUDS[v]=cloud(v);yield}
+  set.loco=paintLoco(C,us);yield;set.wheel=paintWheel(C);for(let v=0;v<3;v++){yield;set.cars.push(paintCoach(C,v+(us?5:0),v===2))}
+  yield;const lit=blend(P.edge,WHITE,.25*(1-N));set.snow=billow(lit,blend(P.bank,P.shade,.3));yield;set.vapour=billow(blend(blend(WHITE,P.rim,.2),[150,170,206],N*.75),blend(blend(P.mid,P.top,.35),[116,124,140],.35*(1-N)));return set}
+
+const COACHES=5,LONG=LOCO+COACH*COACHES+.12*COACHES;
+const depart=()=>{const r=train;r.dir=r.runs%2?-1:1;r.v=clamp(W*.17,150,245);r.x=r.dir>0?-tall1*1.6:W+tall1*1.6;r.on=true;r.runs++;r.owe=r.chuff=0;r.bed=new Float32Array(W+1).fill(-1);r.seed=rnd(99);r.shook=new Set()};
+/* 犁过以后剩下的雪：刚好埋住半个车轮 */
+const bared=i=>tall1*(.36+.12*noise(i/150+train.seed));
+const plough=dt=>{
+  const r=train,z=tall1,d=r.dir,x=r.x,h=ground.h,a=Math.floor(x-(d>0?2.4:2.1)*z),b=Math.ceil(x+(d>0?2.1:2.4)*z);
+  for(let i=Math.max(0,a);i<=Math.min(W,b);i++){const q=(i-x)*d/z;if(q>2.05)continue;if(r.bed[i]<0)r.bed[i]=h[i];const lo=bared(i),bed=Math.max(r.bed[i],lo);
+    const face=ramp(-.1,1.05,q),heap=.2*Math.exp(-(((q-1.05)/.5)**2))+.09*noise(i*.09+t*7)*Math.exp(-(((q-.55)/.5)**2));h[i]=lo+(bed-lo)*face+z*heap*clamp((bed-lo)/z*1.6,0,1)}
+  ground.hit=1;ground.lo=Math.min(ground.lo??W,a);ground.hi=Math.max(ground.hi??0,b);
+  if(x<-z*2||x>W+z*2)return;
+  /* 被铲刀掀起来的雪：大团的雪浪往前翻，碎雪往高处飞 */
+  const calm=1-.55*(st.amount/100)**2;r.owe+=dt*50*calm;for(;r.owe>1;r.owe--){const q=rnd(-.15,.95),i=clamp(Math.round(x+d*q*z),0,W),y=H-h[i]+rnd(0,.34)*z,big=Math.random()<.35;r.spray.push({x:x+d*q*z,y,vx:d*r.v*rnd(.55,1.25),vy:-z*rnd(.4,big?1.7:2.7),r:z*rnd(.14,.26),to:z*(big?rnd(.6,.9):rnd(.34,.6)),t:0,n:rnd(.6,1.35),im:Math.random()*6|0,front:Math.random()<.34,flip:Math.random()<.5?1:-1})}
+  for(let n=dt*300*calm+Math.random();n>1&&loose.length<1700;n--){const q=rnd(.1,1.15),i=clamp(Math.round(x+d*q*z),0,W);loose.push({x:x+d*q*z,y:H-h[i]-2,r:.45+1.6*Math.random()**2.4,vx:d*r.v*rnd(.5,1.7),vy:-z*rnd(.8,5),skip:ground,t:0})}};
+const railway=dt=>{
+  const r=train,z=tall1;let m=0;for(let i=0;i<=W;i+=3)m+=ground.h[i];ground.mean=m/(Math.floor(W/3)+1);
+  for(const l of[r.steam,r.spray])for(let i=l.length-1;i>=0;i--){const f=l[i],s=l===r.steam;f.t+=dt/f.n;
+    if(s){f.vx+=(air*.55-f.vx)*(1-Math.exp(-dt*2.1));f.vy+=(-z*.26-f.vy)*(1-Math.exp(-dt*1.7))}else{f.vx+=(air*.4-f.vx)*(1-Math.exp(-dt*1.5));f.vy+=(z*.5-f.vy)*(1-Math.exp(-dt*2.5))}
+    f.x+=f.vx*dt;f.y+=f.vy*dt;if(f.t>=1){l[i]=l[l.length-1];l.pop()}}
+  if(!r.on){
+    if(!r.set&&!r.job&&ground.mean>z*1.45)r.job=assemble();
+    if(r.job){const n=r.job.next();if(n.done){r.job=null;r.set=n.value}}
+    if(r.set&&ground.mean>=z*1.6&&!wave){if(Math.abs(r.set.night-K.night)>.08||r.set.us!==(st.place==='us'))r.set=null;else depart()}
+    return}
+  /* 开到一半天色变了，或者换了地方：照新的样子重画一列，慢慢换上 */
+  if(!r.job&&(r.set.us!==(st.place==='us')||Math.abs(r.set.night-K.night)>.1)&&Math.abs(goal.night[0]-K.night)<.05)r.job=assemble();
+  if(r.job){const n=r.job.next();if(n.done){r.job=null;r.past=r.set;r.set=n.value;r.fade=0}}
+  if(r.past&&(r.fade+=dt/1.2)>=1)r.past=null;
+  r.x+=r.dir*r.v*dt;r.turn+=r.v*dt/(WHEEL*z);plough(dt);
+  /* 烟囱一下一下地喷汽，和轮子合拍 */
+  const was=r.chuff|0;r.chuff+=r.v*dt/(WHEEL*z)*4/(2*Math.PI);const cx=r.x+r.dir*(5.18-6.1)*z;if((r.chuff|0)!==was&&cx>-z*3&&cx<W+z*3)r.steam.push({x:cx,y:railAt()-1.13*z,vx:r.dir*r.v*rnd(.42,.6),vy:-z*rnd(1.7,2.5),r:z*.1,to:z*rnd(.62,1.1),t:0,n:rnd(2.2,3.8),im:Math.random()*6|0,flip:Math.random()<.5?1:-1});
+  /* 车尾卷起的雪粉 */
+  const tail=r.x-r.dir*(LONG+.1)*z;if(Math.random()<dt*16){const x=r.x-r.dir*rnd(1,LONG+.6)*z;if(x>-40&&x<W+40)r.spray.push({x,y:railAt()-rnd(0,.1)*z,vx:r.dir*r.v*rnd(.2,.5),vy:-z*rnd(.1,.35),r:z*.1,to:z*rnd(.26,.42),t:0,n:rnd(.8,1.5),im:Math.random()*6|0,front:true,soft:.45,flip:1})}
+  /* 火车从下面经过时，地在微微发抖：数字上的雪滑下来一小片，停着的鸟也飞走 */
+  for(const g of glyphs)if(!r.shook.has(g.slot)&&(r.x-r.dir*3*z-g.x-g.w/2)*r.dir>0){r.shook.add(g.slot);const l=g.segs.filter(q=>q.n>fs*.12);for(const q of l)if(Math.random()<.7){const w=q.n*rnd(.2,.42),o=rnd(0,q.n-w);loosen(q,o,o+w,.6,0,0)}if(bird.mode==='sit'&&g.segs.includes(bird.s))startle()}
+  if(r.dir>0?tail>W+z:tail<-z){r.on=false;r.set=r.job=r.past=null;ground.rate=1.1}};
+
+const puffs=(l,ims,al,keep)=>{for(const f of l)if(keep(f)){const u=f.t,q=mix(f.r,f.to,1-(1-u)**2.2);c.globalAlpha=al*(f.soft||1)*Math.min(1,u*14)*(1-u)**1.25*HUSH[hush(f)];c.save();c.translate(f.x,f.y);c.scale(f.flip,1);c.drawImage(ims[f.im],-q*1.25,-q*1.25,q*2.5,q*2.5);c.restore()}c.globalAlpha=1};
+const glow=(x,y,rx,ry,al,rgb='255,196,110',how='lighter')=>{if(al<.01)return;c.save();c.globalCompositeOperation=how;c.globalAlpha=al;c.translate(x,y);c.scale(rx,ry);const g=c.createRadialGradient(0,0,0,0,0,1);for(let i=0;i<=8;i++){const u=i/8;g.addColorStop(u,`rgba(${rgb},${(1-u)**2.2})`)}c.fillStyle=g;c.fillRect(-1,-1,2,2);c.restore()};
+/* 在数字和远山前面、近处的雪后面 */
+const paintTrain=()=>{
+  const r=train,z=tall1,a=r.set;r.look=a||r.look;const ims=r.look;if(!ims)return;
+  if(r.on){const y=railAt(),d=r.dir,nose=r.x-d*.0,at0=nose-d*6.1*z,put=(of,x)=>{c.setTransform(d*S,0,0,S,Math.round(x*S),Math.round(y*S));for(const [s,al] of r.past?[[r.past,1],[a,r.fade]]:[[a,1]]){const k=of(s);c.globalAlpha=al;c.drawImage(k.canvas,-k.pad*z,-1.38*z,k.canvas.width/S,k.canvas.height/S)}c.globalAlpha=1};
+    const lx=nose-d*.54*z,ly=y-.965*z,N=a.night;
+    /* 头灯的光柱 */
+    if(N>.05){c.save();c.setTransform(d*S,0,0,S,lx*S,ly*S);c.globalCompositeOperation='lighter';const L=z*6.5,g=c.createLinearGradient(0,0,L,0);g.addColorStop(0,`rgba(255,222,158,${.24*N})`);g.addColorStop(.35,`rgba(255,214,150,${.07*N})`);g.addColorStop(1,'rgba(255,210,150,0)');c.fillStyle=g;for(const w of[.34,.2,.1]){c.beginPath();c.moveTo(0,-z*.03);c.lineTo(L,-L*w*.42);c.lineTo(L,L*w*.3);c.lineTo(0,z*.03);c.closePath();c.fill()}c.restore()}
+    for(let i=COACHES-1;i>=0;i--){const x=at0-d*(COACH+.12)*(i+1)*z;if(d>0?x>W+z||x+COACH*z<-z:x<-z||x-COACH*z>W+z)continue;put(s=>s.cars[i===COACHES-1?2:i%2],x)}
+    if(d>0?at0<W+z:at0>-z){put(s=>s.loco,at0);const q=a.wheel.canvas,s=q.width/S;
+      for(const x of DRIVE){c.setTransform(d*S,0,0,S,Math.round(at0*S),Math.round(y*S));c.translate(x*z,-WHEEL*z);c.rotate(r.turn);c.drawImage(q,-s/2,-s/2,s,s)}
+      c.setTransform(d*S,0,0,S,Math.round(at0*S),Math.round(y*S));const px1=Math.cos(r.turn)*CRANK*z,py1=Math.sin(r.turn)*CRANK*z-WHEEL*z,steel=css(blend(blend([206,214,222],P.rim,.2),[92,112,152],N*.8));
+      c.strokeStyle=steel;c.lineCap='round';c.lineWidth=z*.034;c.beginPath();c.moveTo(DRIVE[0]*z+px1,py1);c.lineTo(DRIVE[4]*z+px1,py1);c.stroke();c.lineWidth=z*.026;c.beginPath();c.moveTo(DRIVE[2]*z+px1,py1);c.lineTo(4.93*z+px1*.8,-.25*z);c.lineTo(5.06*z,-.25*z);c.stroke()}
+    c.setTransform(S,0,0,S,0,0);glow(lx,ly,z*mix(.3,1.15,N),z*mix(.3,1.15,N),mix(.55,1,N))}
+  puffs(r.steam,ims.vapour,.8,()=>true);puffs(r.spray,ims.snow,.95,f=>!f.front)};
+/* 近处的雪前面：雪浪、透过雪的灯光、落在雪上的窗光 */
+const paintWash=()=>{const r=train,z=tall1,a=r.look;if(!a)return;
+  if(r.on&&a.night>.05){const N=a.night,d=r.dir,at0=r.x-d*6.1*z,y=H-tall1*.58;c.save();c.beginPath();c.moveTo(-9,H+9);for(let i=0;i<=W+8;i+=8){const j=Math.min(i,W);c.lineTo(j,H-ground.h[j]+1)}c.lineTo(W+9,H+9);c.closePath();c.clip();
+    /* 车窗的光只落在雪面上：先染暖，再提亮，雪才像真的被灯照着 */if(a.pools)for(const [how,al] of[['source-over',.9],['lighter',.62]]){c.save();c.globalCompositeOperation=how;c.globalAlpha=al*N;for(let i=0;i<COACHES;i++){const x=at0-d*(COACH+.12)*(i+1)*z;if(d>0?x>W||x+COACH*z<0:x<0||x-COACH*z>W)continue;c.setTransform(d*S,0,0,S,x*S,y*S);c.drawImage(a.pools.canvas,-.3*z,0,a.pools.canvas.width/S,a.pools.canvas.height/S)}c.restore()}c.restore();
+    c.setTransform(S,0,0,S,0,0);glow(r.x+d*.4*z,H-z*1.1,z*2.3,z*1.1,.5*N,'255,190,112','source-over');glow(r.x+d*.3*z,H-z*1.1,z*1.7,z*.95,.42*N,'255,170,84')}
+  puffs(r.spray,a.snow,.95,f=>f.front);if(!r.on&&!r.steam.length&&!r.spray.length&&!r.set)r.look=null};
 /* ---------- 冰雕数字 ----------
    先求出字形内每一点到边缘的距离，由此得到一圈倾斜的切面和它的朝向，再按光从左上、右上照来各算一张明暗图。
    作画时按月亮或太阳与这个数字的相对位置，把两张图混合，所以每个数字受光的一侧都不一样。 */
@@ -687,13 +888,13 @@ function* sculpt(ch,w,v){
   const m=sheet(X,Y,true);type(m);yield;const src=m.getImageData(0,0,X,Y).data,N=X*Y,d=new Float32Array(N);
   for(let i=0;i<N;i++)d[i]=src[i*4+3]>127?1e9:0;yield*reach(d,X,Y);for(let i=0;i<N;i++)d[i]=Math.sqrt(d[i])/M;yield;smooth(d,X,Y,1);yield;smooth(d,X,Y,1);yield;
   /* 冒号是两颗干净的冰珠，没有裂纹和冰花，只有几粒小气泡；光影另画，见 pearl */
-  const bead=ch===':',b=fs*.033,mk=()=>new ImageData(X,Y),L=mk(),R=mk(),E=mk(),B=mk(),rim=[],put=(im,i,col,a)=>{im.data[i]=im.data[i+1]=im.data[i+2]=col;im.data[i+3]=clamp(a,0,1)*255};
+  const bead=ch===':',b=fs*.033,mk=()=>new ImageData(X,Y),L=mk(),R=mk(),D=mk(),E=mk(),B=mk(),rim=[],put=(im,i,col,a)=>{im.data[i]=im.data[i+1]=im.data[i+2]=col;im.data[i+3]=clamp(a,0,1)*255};
   for(let y=1;y<Y-1;y++){if(y%16===0)yield;for(let x=1;x<X-1;x++){const i=y*X+x,q=d[i];if(q<=.05)continue;
     let gx=(d[i+1]-d[i-1])*M*.5,gy=(d[i+X]-d[i-X])*M*.5;const tilt=q<b?(1-q/b)**.72:0,lip=Math.exp(-(((q-1)/.75)**2)),pool=Math.exp(-(((q-b*.86)/(b*.3))**2)),o=i*4;
     if(q<1.6&&q>.7&&(x*7+y*13)%5===0)rim.push([x/M,y/M,Math.atan2(gy,gx)]);
-    /* 迎光面：柔光加一道锐利高光；背光面：先暗下去，再在里侧聚起透过来的光 */
-    if(!bead)for(const [im,lx] of[[L,-.62],[R,.62]]){const e=-(gx*lx+gy*-.78),v=e*tilt,hi=v>0?.26*v+.86*v**2.8+lip*e*.4:0,lo=v<0?.6*(-v)**1.25:0,thru=e<0?pool*(-e)*.5+lip*(-e)*.2:pool*e*.05,net=hi+thru*(1-hi)-lo*(1-thru);
-      if(net>0)put(im,o,255,net);else{put(im,o,4,-net);im.data[o+1]=12;im.data[o+2]=34}}
+    /* 迎光面：柔光加一道锐利高光；背光面：先暗下去，再在里侧聚起透过来的光。暗部单独存一张，颜色随天色染 */
+    if(!bead){let dark=0;for(const [im,lx] of[[L,-.62],[R,.62]]){const e=-(gx*lx+gy*-.78),v=e*tilt,hi=v>0?.26*v+.86*v**2.8+lip*e*.4:0,lo=v<0?.6*(-v)**1.25:0,thru=e<0?pool*(-e)*.5+lip*(-e)*.2:pool*e*.05;
+      put(im,o,255,hi+thru*(1-hi));dark+=lo*(1-thru)}put(D,o,0,dark*.62)}
     put(E,o,255,lip*.95+(bead?0:Math.exp(-(((q-b)/.9)**2))*.16));
     put(B,o,255,.07*Math.exp(-q/(fs*.05))+.022*hash(i*.37))}}
   yield;
@@ -729,7 +930,7 @@ function* sculpt(ch,w,v){
   yield;const m2=Math.min(.6,M),cast=sheet(Math.ceil(cw*m2),Math.ceil(chh*m2));cast.shadowColor='rgba(4,10,24,.62)';cast.shadowBlur=fs*.06*m2;cast.shadowOffsetY=fs*.026*m2;type(cast,m2);
   cast.shadowColor='transparent';cast.globalCompositeOperation='destination-out';type(cast,m2);
   const dots=[];for(let i=0;i<4000&&dots.length<(bead?90:760);i++){const x=rnd(cw),y=rnd(chh);if(d[Math.min(Y-1,y*M|0)*X+Math.min(X-1,x*M|0)]>.5)dots.push([x,y])}
-  const r={pad,up,w:cw,h:chh,dots,body:bk.canvas,frost:fr.canvas,cast:cast.canvas};yield;if(!bead){r.L=from(L);yield;r.R=from(R);yield}r.edge=from(E);return r}
+  const r={pad,up,w:cw,h:chh,dots,body:bk.canvas,frost:fr.canvas,cast:cast.canvas};yield;if(!bead){r.L=from(L);yield;r.R=from(R);yield;r.dark=from(D);yield}r.edge=from(E);return r}
 
 /* 冰凌：挂在朝下的平缓边缘上，慢慢变长，抖雪或起风时会断 */
 const hang=(low,ox,oy,solid,w)=>{
@@ -757,44 +958,50 @@ const edges=(x0,y0,x1,y1,list,fill,al,to=c,ox=0,oy=0)=>{
   for(const g of list){const r=g.map;k.drawImage(r.edge,g.x-r.pad+(to===c?sway(g):0),g.y-r.up,r.w,r.h)}
   k.globalAlpha=1;k.globalCompositeOperation='source-in';k.fillStyle=fill;k.fillRect(x0,y0,w,h);k.restore();
   to.globalAlpha=al;to.drawImage(k.canvas,0,0,lw,lh,x0-ox,y0-oy,lw/S,lh/S);to.globalAlpha=1};
+/* 把一张黑白的底图染上颜色再叠上去 */
+const dyed=(k,im,x,y,w,h,fill,al)=>{const q=layer,lw=Math.ceil(w*S),lh=Math.ceil(h*S);if(q.canvas.width<lw||q.canvas.height<lh){q.canvas.width=Math.max(lw,q.canvas.width);q.canvas.height=Math.max(lh,q.canvas.height)}
+  q.save();q.setTransform(1,0,0,1,0,0);q.beginPath();q.rect(0,0,lw,lh);q.clip();q.clearRect(0,0,lw,lh);q.drawImage(im,0,0,lw,lh);q.globalCompositeOperation='source-in';q.fillStyle=fill;q.fillRect(0,0,lw,lh);q.restore();
+  k.globalAlpha=clamp(al,0,1);k.drawImage(q.canvas,0,0,lw,lh,x,y,w,h)};
 const sway=g=>Math.sin(g.jolt*26)*g.jolt*fs*.014;
 const tone=(name,a)=>`rgba(${P[name].map(Math.round)},${a})`;
 /* 一块对齐到屏幕像素的底片 */
 const plate=(old,x,y,w,h)=>{const X=Math.floor(x*S),Y=Math.floor(y*S),cw=Math.ceil(w*S)+1,ch=Math.ceil(h*S)+1,k=old&&old.canvas.width===cw&&old.canvas.height===ch?old:sheet(cw,ch);
   k.setTransform(1,0,0,1,0,0);k.globalAlpha=1;k.globalCompositeOperation='source-over';k.clearRect(0,0,cw,ch);k.setTransform(S,0,0,S,-X,-Y);k.X=X;k.Y=Y;k.S=S;return k};
 /* 冒号的两颗冰珠是正圆，直接按玻璃珠来画：迎光处一点高光，光穿过珠子，在另一侧聚成一弯亮 */
-const pearl=(k,g)=>{
+const pearl=(k,g,hue)=>{
   const X=g.x+g.w/2,r=fs*.07125,l=clamp((light.x-X)/(fs*1.3),-1,1)*.52;k.globalAlpha=1;
   for(const h of[.4875,.2125]){k.save();k.beginPath();k.arc(X,g.y-fs*h,r,0,7);k.clip();
     /* 一团椭圆的光，长边顺着珠子的边缘；u、v 以珠子半径为单位 */
     const spot=(u,v,a,b,rgb,list)=>{k.save();k.translate(X+u*r,g.y-fs*h+v*r);k.rotate(u||v?Math.atan2(v,u)+Math.PI/2:0);k.scale(a*r,b*r);const q=k.createRadialGradient(0,0,0,0,0,1);for(const [p,o] of list)q.addColorStop(p,`rgba(${rgb},${o})`);k.fillStyle=q;k.fillRect(-3,-3,6,6);k.restore()};
-    spot(l*.16,-.06,1.1,1.1,'5,14,38',[[0,0],[.5,0],[.78,.15],[1,.5]]);
+    spot(l*.16,-.06,1.1,1.1,hue.shade.map(Math.round),[[0,0],[.5,0],[.78,.2],[1,.62]]);
     spot(-l*.95,.56,.92,.42,WHITE,[[0,.62],[.4,.3],[1,0]]);
     spot(l*.8,-.4,.8,.46,WHITE,[[0,.24],[1,0]]);
     spot(l*.86,-.46,.27,.12,WHITE,[[0,.95],[.5,.8],[1,0]]);k.restore()}};
 /* 冰体：天色和光都变得很慢，所以整块画好存起来，变了才重画 */
 const glaze=g=>{
   const r=g.map,N=K.night,x=g.x-r.pad,y=g.y-r.up,k=g.skin=plate(g.skin,x,y,r.w,r.h),lay=(im,al)=>{if(al>.004){k.globalAlpha=clamp(al,0,1);k.drawImage(im,x,y,r.w,r.h)}},body=outline(g.ch,g.x+g.w/2,g.y),face=(fill,al)=>{k.globalAlpha=al;k.fillStyle=fill;k.fill(body)};
-  k.imageSmoothingQuality='high';lay(r.cast,.5+N*.3);
-  const p=k.createLinearGradient(0,g.y-fs*.72,0,g.y);p.addColorStop(0,K.digit);p.addColorStop(.5,K.digit2);p.addColorStop(1,css(blend(P.digit,P.glow,.2)));face(p,.88);
-  const q=k.createRadialGradient(light.x,light.y,0,light.x,light.y,Math.max(W*.55,fs*1.9));q.addColorStop(0,tone('glow',.5));q.addColorStop(.35,tone('glow',.2));q.addColorStop(1,tone('glow',0));face(q,.16+N*.62);
+  const hue=g.hue=gem(P);k.imageSmoothingQuality='high';dyed(k,r.cast,x,y,r.w,r.h,css(hue.cast),.42+N*.4);
+  const p=k.createLinearGradient(0,g.y-fs*.72,0,g.y);for(const [u,v] of[[0,hue.hi],[.2,blend(hue.hi,hue.mid,.4)],[.5,hue.mid],[.78,blend(hue.mid,hue.lo,.62)],[1,hue.lo]])p.addColorStop(u,css(v));face(p,.92);
+  const q=k.createRadialGradient(light.x,light.y,0,light.x,light.y,Math.max(W*.55,fs*1.9));q.addColorStop(0,tone('glow',.6));q.addColorStop(.35,tone('glow',.24));q.addColorStop(1,tone('glow',0));face(q,.5+N*.3);
+  /* 雪地的反光从下面托上来 */
+  const up=k.createLinearGradient(0,g.y-fs*.16,0,g.y);up.addColorStop(0,css(hue.bounce,0));up.addColorStop(1,css(hue.bounce,1));face(up,.26);
   lay(r.body,.55+N*.35);lay(r.frost,.8);
-  if(g.ch===':')pearl(k,g);else{const u=clamp(.5+(g.x+g.w/2-light.x)/(fs*2.4),0,1);lay(r.L,u);lay(r.R,1-u)}
+  if(g.ch===':')pearl(k,g,hue);else{const u=clamp(.5+(g.x+g.w/2-light.x)/(fs*2.4),0,1);dyed(k,r.dark,x,y,r.w,r.h,css(hue.shade),1);lay(r.L,u);lay(r.R,1-u)}
   const f=layer.createRadialGradient(light.x,light.y,0,light.x,light.y,Math.max(W*.6,fs*2.2));f.addColorStop(0,tone('glow',1));f.addColorStop(.4,tone('glow',.6));f.addColorStop(1,tone('glow',.2));edges(x,y,x+r.w,y+r.h,[g],f,.42,k)};
 /* 雪帽和冰凌：轮流刷新，被拂动的那个立刻刷新 */
 const cover=g=>{
   const k=g.snow=plate(g.snow,g.x-8,g.y-fs*.92,g.w+16,fs*1.06),all=(col,f)=>{k.fillStyle=col;k.beginPath();for(const s of g.segs)f(k,s);k.fill()};
   k.lineCap='round';k.lineWidth=.7;
   /* 冰凌：刚冒头时很细，越长根部越粗，根部带着弧度融进冰面 */
-  const ice=a=>css(blend(P.digit,WHITE,.08+.34*K.night),a);
+  const hue=g.hue||gem(P),ice=a=>css(blend(hue.lo,WHITE,.36),a);
   for(const i of g.ice){if(i.l<1)continue;const X=i.x,t=i.b*i.l,o=i.w*mix(.4,1.15,Math.min(1,i.l/i.L)),d=i.l+1.2,y=i.y-1.2,p=k.createLinearGradient(0,y,0,y+d);
-    p.addColorStop(0,ice(.35));p.addColorStop(.16,ice(.85));p.addColorStop(.55,tone('digit2',.6));p.addColorStop(1,tone('snow',.92));
+    p.addColorStop(0,ice(.35));p.addColorStop(.16,ice(.85));p.addColorStop(.55,css(blend(blend(hue.lo,hue.mid,.4),WHITE,.2),.6));p.addColorStop(1,tone('snow',.92));
     k.fillStyle=p;k.beginPath();k.moveTo(X-o,y);k.bezierCurveTo(X-o*.62,y+d*.1,X-o*.5,y+d*.4,X+t,y+d);k.bezierCurveTo(X+o*.5,y+d*.4,X+o*.62,y+d*.1,X+o,y);k.closePath();k.fill();
     k.lineWidth=clamp(o*.3,.4,.8);k.strokeStyle='rgba(255,255,255,.7)';k.beginPath();k.moveTo(X-o*.26,y+d*.2);k.lineTo(X+t*.82,y+d*.82);k.stroke()}
   k.globalAlpha=.16;all('#0a1322',shadeOf);k.globalAlpha=1;
   K.bands.forEach((q,i)=>all(q,(k,s)=>trace(k,s,fs*.027*(i/7)**1.15)));
   /* 背光的一侧微微发蓝，雪帽才有圆鼓鼓的体积 */
-  const e=light.x<g.x+g.w/2?0:1,v=k.createLinearGradient(g.x+g.w*e,0,g.x+g.w*(1-e),0);v.addColorStop(.35,tone('digit2',0));v.addColorStop(1,tone('digit2',.3));all(v,(k,s)=>trace(k,s,0));
+  const e=light.x<g.x+g.w/2?0:1,v=k.createLinearGradient(g.x+g.w*e,0,g.x+g.w*(1-e),0);v.addColorStop(.35,tone('shade',0));v.addColorStop(1,tone('shade',.55));all(v,(k,s)=>trace(k,s,0));
   g.hit=0;for(const s of g.segs)s.hit=0};
 const paste=(k,dx=0)=>{c.setTransform(1,0,0,1,0,0);c.drawImage(k.canvas,k.X+dx*S,k.Y);c.setTransform(S,0,0,S,0,0)};
 /* 换数字时，只画风已经扫过或还没扫到的那一半，交界处柔和过渡 */
@@ -809,7 +1016,7 @@ const half=(o,g,passed)=>{
 const renew=()=>{for(const g of glyphs){g.key='';g.hit=1}};
 const carved=()=>{
   if(!glyphs.length)return;
-  const key=[K.digit,K.digit2,K.glow,K.night.toFixed(2),light.x/8|0,light.y/8|0,S].join(),turn=flip%2?-1:(flip>>1)%glyphs.length;
+  const key=[K.top,K.mid,K.rim,K.glow,K.night.toFixed(2),light.x/8|0,light.y/8|0,S].join(),turn=flip%2?-1:(flip>>1)%glyphs.length;
   glyphs.forEach((g,i)=>{if(!g.key||g.key!==key&&i===turn){glaze(g);g.key=key}if(!g.snow||g.hit||i===turn||g.segs.some(s=>s.hit))cover(g)});
   for(const g of glyphs)if(g.from){half(g.from,g,false);half(g,g,true)}else if(g.skin)paste(g.skin,sway(g));
   const face=(g,fill,al)=>{c.globalAlpha=al;c.fillStyle=fill;c.fill(outline(g.ch,g.x+g.w/2+sway(g),g.y))};
@@ -841,25 +1048,27 @@ const step=dt=>{
   ease(soft);orbs(soft);lean.x=mix(lean.x,lean.tx,soft);lean.y=mix(lean.y,lean.ty,soft);
   const gust=(noise(t*.23)-.5)*(18+120*s*s)+(noise(t*.9+40)-.5)*70*s*s,burst=wind(dt);
   air=mix(air,Math.sign(st.wind)*(Math.abs(st.wind)/100)**1.4*(130+420*s)*(.7+.6*noise(t*.35+80))+gust+blow+burst,1-Math.exp(-dt*(wave||Math.abs(blow)>40?3.4:1.6)));
-  const pace=1+s*s*.9,want=wants();
+  const pace=1+s*s*.9,want=wants();if(train.on)for(let i=0;i<3;i++)want[i]*=1-.24*s*s;/* 火车经过时，雪略疏一点，画面才不卡 */
   [far,mid,near].forEach((l,z)=>{
     let add=Math.min(want[z]-l.length,want[z]*dt*.4+Math.random());for(;add>=1;add--)l.push(make(z,rnd(-60,-10)));
     for(let i=l.length-1;i>=0;i--){
-      const f=l[i],y0=f.y;
+      const f=l[i],x0=f.x,y0=f.y;let gone=false;
+      if(f.hold>0)gone=linger(f,dt);else{
       const swirl=Math.sin(f.y*.006+t*.55+f.x*.003)*.35+Math.sin(f.x*.008-t*.8+f.p)*.2;
       f.vx=air*f.k*(1+swirl)+Math.cos(t*f.f*2+f.p)*f.a*(1+s)+f.ox;f.vy=f.v*pace*(1+.12*Math.sin(t*f.f*3+f.p))+f.oy;
+      if(f.cr||z===1&&!f.pass)skim(f);
       f.x+=f.vx*dt;f.y+=f.vy*dt;const e=Math.exp(-dt*2.2);f.ox*=e;f.oy*=e;
       if(f.x<-60)f.x+=W+120;else if(f.x>W+60)f.x-=W+120;
-      let gone=f.y>H+20;
-      if(z===1&&f.vy>0){const q=touch(f.x,y0,f.y,null,f.pass);if(q){land(q[0],q[1],Math.PI*f.r*f.r*(q[0].ground?1.5:3.4));gone=true}}
+      gone=f.y>H+20||(z===1?meet(f,x0,y0):f.cr?lodge(f,x0,y0):false)}
       if(gone){if(l.length>want[z]+1){l[i]=l[l.length-1];l.pop()}else Object.assign(f,make(z,rnd(-30,-8)))}
     }});
   for(let i=loose.length-1;i>=0;i--){const f=loose[i],y0=f.y;f.t+=dt;
     f.vy+=(60+f.r*85-f.vy)*(1-Math.exp(-dt*2.6));f.vx+=(air*.6-f.vx)*(1-Math.exp(-dt*1.8));f.x+=f.vx*dt;f.y+=f.vy*dt;
+    if(!f.bk&&Math.abs(f.vx)>f.vy&&solid(f.x,f.y))f.bk=1;/* 横着飘过来的碎雪被数字挡住，转到后面去 */
     const q=f.vy>0&&touch(f.x,y0,f.y,f.t<1.2?f.skip:null);if(q)land(q[0],q[1],7);
     if(q||f.y>H+10||f.x<-50||f.x>W+50){loose[i]=loose[loose.length-1];loose.pop()}}
   for(let i=haze.length-1;i>=0;i--){const f=haze[i],e=1-Math.exp(-dt*1.6);f.t+=dt/f.n;f.vx+=(air*.6-f.vx)*e;f.vy+=(9-f.vy)*e;f.x+=f.vx*dt;f.y+=f.vy*dt;f.r+=dt*fs*.035;if(f.t>=1){haze[i]=haze[haze.length-1];haze.pop()}}
-  settle(ground,k);swap(dt);
+  settle(ground,k);railway(dt);swap(dt);
   for(const g of glyphs){g.jolt=Math.max(0,g.jolt-dt*2.6);
     for(const q of g.segs){settle(q,k);
       if(q.n>fs*.12&&Math.random()<dt*.03){let a=0,b=0;for(let i=0;i<q.n;i++){a+=q.h[i];b+=q.cap[i]}
@@ -880,9 +1089,9 @@ let veil=null;const HUSH=[1,.68,.4,.22];
 const measure=()=>{const r=['day','more','places'].map(i=>$(i).getBoundingClientRect());veil={x0:Math.min(...r.map(q=>q.left))-26,x1:Math.max(...r.map(q=>q.right))+26,y0:r[0].top-12,y1:r[2].bottom+12}};
 const hush=f=>{const d=Math.min(f.x-veil.x0,veil.x1-f.x,f.y-veil.y0,veil.y1-f.y);return d<=0?0:d<9?1:d<20?2:3};
 const SOFT=[[1.3,.2],[1.02,.42],[.7,.9]],BLUR=[[.021,.44,.2],[.0115,.5,.26]];
-const flakes=(l,al,tail,col)=>{
+const flakes=(l,al,tail,keep,col)=>{
   c.strokeStyle=c.fillStyle=col||K.flake;c.lineCap='round';
-  const b=new Map();for(const f of l){const w=Math.round(f.r*4)*4+hush(f);let a=b.get(w);if(!a)b.set(w,a=[]);a.push(f)}
+  const b=new Map();for(const f of l){if(!keep(f))continue;const w=Math.round(f.r*4)*4+hush(f);let a=b.get(w);if(!a)b.set(w,a=[]);a.push(f)}
   /* 风大时，雪花两头拖出一道淡淡的虚影，像细长的梭子一样收尖，本身仍是圆的 */
   const fast=l===far?0:clamp((Math.abs(air)-60)/170,0,1);tail*=1-.55*fast;
   for(const [q,a] of b){const w=(q>>2)/2;c.lineWidth=w;c.globalAlpha=al*HUSH[q&3]*(l===far?1:mix(.6,1,clamp((w-1.5)/2.6,0,1)));
@@ -899,17 +1108,20 @@ const draw=()=>{
   if(!W)return;if(!veil)measure();
   c.imageSmoothingQuality='high';c.setTransform(S,0,0,S,0,0);c.clearRect(0,0,W,H);tilt();
 
-  flakes(far,.42,.006);carved();
+  /* 在数字背后的雪先画，再画数字，被挡住的就看不见；抖下来的雪一半从前面落，一半从后面落 */
+  const open=f=>!solid(f.x,f.y),back=f=>f.bk||(f.r*997|0)&1;
+  flakes(far,.42,.006,open);flakes(mid,.94,.007,f=>f.pass&&open(f));flakes(loose,.94,.006,f=>back(f)&&open(f));carved();
 
   if(bird.mode==='sit')paintBird();
   for(const g of glyphs)if(g.snow&&!g.from)paste(g.snow);
   if(bird.mode!=='sit')paintBird();
-  flakes(mid,.94,.007);if(fest)flakes(mid.filter(f=>f.gold),1,.007,K.night>.4?'#ffcf62':'#d99412');flakes(loose,.94,.006);
+  paintTrain();
+  flakes(mid,.94,.007,f=>!f.pass);if(fest)flakes(mid,1,.007,f=>f.gold,K.night>.4?'#ffcf62':'#d99412');flakes(loose,.94,.006,f=>!back(f));
   for(const f of haze){c.globalAlpha=.17*Math.sin(Math.PI*Math.min(1,f.t)**.6)*HUSH[hush(f)];c.drawImage(bokeh,f.x-f.r*1.6,f.y-f.r,f.r*3.2,f.r*2)}c.globalAlpha=1;
-  if(view.now)drifts(view.now,1);if(view.next)drifts(view.next,soften(view.k));ground.hit=0;ground.lo=W;ground.hi=0;
+  if(view.now)drifts(view.now,1);if(view.next)drifts(view.next,soften(view.k));ground.hit=0;ground.lo=W;ground.hi=0;paintWash();
   if(K.night>.05){c.fillStyle='#fff';for(const g of glints)if(g.t>0&&g.y>0){const a=Math.sin(Math.PI*g.t/g.n),q=g.s*a;c.globalAlpha=a*K.night;c.beginPath();for(let i=0;i<8;i++){const w=i&1?q*.2:q,e=i*Math.PI/4;c.lineTo(g.x+Math.cos(e)*w,g.y+Math.sin(e)*w)}c.fill()}}
-  for(const f of near)if(f.cr){const a=f.p+t*f.spin,q=f.r*S*1.14,e=.86+.14*Math.cos(t*f.f+f.p);c.globalAlpha=(.5+.3*Math.sin(f.p*7)**2)*HUSH[hush(f)];c.setTransform(Math.cos(a)*q,Math.sin(a)*q,-Math.sin(a)*q*e,Math.cos(a)*q*e,f.x*S,f.y*S);c.drawImage(f.cr,-1,-1,2,2)}
-  c.setTransform(S,0,0,S,0,0);for(const f of near)if(!f.cr){c.globalAlpha=.24*HUSH[hush(f)];c.drawImage(bokeh,f.x-f.r*2,f.y-f.r*2,f.r*4,f.r*4)}c.globalAlpha=1};
+  for(const f of near)if(f.cr){const a=f.p+t*f.spin,q=f.r*S*1.14,e=.86+.14*Math.cos(t*f.f+f.p);c.globalAlpha=(.5+.3*Math.sin(f.k*f.r*7)**2)*HUSH[hush(f)]*(f.hold>0?Math.min(1,f.hold/.9):1);c.setTransform(Math.cos(a)*q,Math.sin(a)*q,-Math.sin(a)*q*e,Math.cos(a)*q*e,f.x*S,f.y*S);c.drawImage(f.cr,-1,-1,2,2)}
+  c.setTransform(S,0,0,S,0,0);for(const f of near)if(!f.cr){const o=beside(f.x,f.y);c.globalAlpha=.24*HUSH[hush(f)]*(o<0?1:1-Math.min(1,wall.near[o]*2));c.drawImage(bokeh,f.x-f.r*2,f.y-f.r*2,f.r*4,f.r*4)}c.globalAlpha=1};
 /* 暂停或系统要求减少动态时，直接给出一张积好雪的静止画面 */
 const still=()=>{for(const g of glyphs){if(g.from||!g.skin)for(const s of g.segs)dust(s,.85);g.from=null;for(const i of g.ice)i.l=i.L}loose.length=haze.length=0;moon.a=sun.a=0;orbs(1);refresh();finish();ease(1);light.x=0;seek(0,1);renew();draw()};
 
