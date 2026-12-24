@@ -2,7 +2,7 @@
   "id": "/luoxue/",
   "name": "落雪时钟",
   "short_name": "落雪时钟",
-  "description": "冰雕的数字，落下来会积住的雪。北京时间和美国时间随时切换。",
+  "description": "冰雕的数字，落下来会积住的雪；远处是雪山、冰湖和亮着灯的小木屋。北京时间和美国时间随时切换。",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",
@@ -16,7 +16,7 @@
     { "src": "icon-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "screenshots": [
-    { "src": "view.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "夜里的落雪时钟" }
+    { "src": "view.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "傍晚的落雪时钟" }
   ],
   "related_applications": [
     { "platform": "webapp", "url": "https://changan20010113.github.io/luoxue/manifest.webmanifest", "id": "https://changan20010113.github.io/luoxue/" }
